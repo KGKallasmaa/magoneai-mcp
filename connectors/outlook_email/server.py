@@ -3975,7 +3975,16 @@ async def reply_email(credentials: Dict[str, str],
         return result
     except Exception as e:
         logger.exception("reply_email_error", error=str(e))
-        return graph_failure("Failed to reply to email", e)
+        # graph_failure keeps a credential problem or an unconfirmed send readable. For the rest, the
+        # Graph helpers raise ValueError (GraphNotFoundError is one) with a message written for the
+        # caller ("Resource not found.", "Graph API error (403): ..."); surface it, because a bare
+        # "Failed to reply to email" left the cause readable only in this pod's log, so a failed
+        # customer acknowledgment could not be diagnosed from the workflow run. Any other exception
+        # stays generic: its text is not vetted.
+        failure = graph_failure("Failed to reply to email", e)
+        if failure["error"] == "Failed to reply to email" and isinstance(e, ValueError) and str(e).strip():
+            failure["error"] = f"Failed to reply to email: {str(e).strip()[:300]}"
+        return failure
 
 
 
