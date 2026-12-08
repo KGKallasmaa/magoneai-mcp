@@ -1,9 +1,9 @@
 """reply_email says why the Graph call failed instead of a bare "Failed to reply to email".
 
-A failed customer acknowledgment used to read only "Failed to reply to email" in the MagOneAI run,
-with the cause (message not found, access denied, ...) visible only in the pod's log. The Graph
-helpers raise ValueError with a message written for the caller, so that text is passed through; any
-other exception stays generic because its text is not vetted.
+A failed reply used to read only "Failed to reply to email", with the cause (message not found,
+a Graph error, rate limiting) visible only in the server's log. The Graph helpers raise errors with a
+message written for the caller, so that text is passed through; any other exception, including a
+response that is not JSON, stays generic because its text is not vetted.
 
 Through a real MCP client, with Graph mocked at the transport.
 """
@@ -56,3 +56,21 @@ async def test_an_unexpected_exception_stays_generic(monkeypatch):
 
     assert result.is_error is True
     assert payload(result)["error"] == "Failed to reply to email"
+
+
+async def test_a_response_that_is_not_json_stays_generic(monkeypatch):
+    install(monkeypatch, lambda r: httpx.Response(200, text="<html>not json</html>"))
+
+    result = await reply()
+
+    assert result.is_error is True
+    assert payload(result)["error"] == "Failed to reply to email"
+
+
+async def test_rate_limiting_says_so(monkeypatch):
+    install(monkeypatch, lambda r: httpx.Response(429, json={"error": {"message": "slow down"}}))
+
+    result = await reply()
+
+    assert result.is_error is True
+    assert payload(result)["error"].startswith("Failed to reply to email: Rate limit exceeded")
